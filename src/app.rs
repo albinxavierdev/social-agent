@@ -19,6 +19,11 @@ use crate::llm::{anthropic::AnthropicProvider, mock::MockProvider, openai::OpenA
 use crate::model::{Draft, Job};
 use crate::queue::{MemoryQueue, PgQueue, Queue};
 use crate::ratelimit::RateLimiter;
+use crate::reddit::{
+    arctic::{ArcticOptions, ArcticShiftReader},
+    writer::{TokenV2Writer, WriterOptions},
+    RedditReader, RedditWriter,
+};
 use crate::ssrf::{FetchLimits, SafeFetcher};
 use crate::storage::{LocalFsStorage, MemoryStorage, ObjectStorage, S3Storage};
 use crate::store::{memory::MemoryStore, postgres::PgStore, Store};
@@ -44,6 +49,9 @@ pub struct AppState {
     pub url_policy: UrlPolicy,
     pub validation: Arc<ValidationOptions>,
     pub metrics: Option<metrics_exporter_prometheus::PrometheusHandle>,
+    /// Reddit reads (Arctic Shift) and writes (token_v2). Traits so either can be swapped (PLAN.md D6).
+    pub reddit_reader: Arc<dyn RedditReader>,
+    pub reddit_writer: Arc<dyn RedditWriter>,
 }
 
 /// Who/what is driving a state change — recorded on every persisted transition (spec §8).
@@ -253,12 +261,17 @@ impl AppState {
             None => None,
         };
         let validation = ValidationOptions { url_policy: policy.clone(), ..Default::default() };
+        let limiter = Arc::new(RateLimiter::new());
+        let reddit_reader: Arc<dyn RedditReader> = Arc::new(ArcticShiftReader::new(ArcticOptions::from_config(&cfg), limiter.clone())?);
+        let reddit_writer: Arc<dyn RedditWriter> = Arc::new(TokenV2Writer::new(WriterOptions::from_config(&cfg), limiter.clone())?);
         Ok(Self {
             extractors: Arc::new(build_extractors(&cfg, &fetcher, storage.clone())?),
             llm: build_llm(&cfg)?,
             images: Arc::new(build_images(&cfg, &fetcher, storage)?),
             zernio,
-            limiter: Arc::new(RateLimiter::new()),
+            limiter,
+            reddit_reader,
+            reddit_writer,
             usage,
             url_policy: policy,
             validation: Arc::new(validation),

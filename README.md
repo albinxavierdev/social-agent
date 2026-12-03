@@ -32,6 +32,7 @@ LetWeMarket ──HMAC-signed REST /internal/v1──▶ content-agent-api ─�
 | Zernio adapter: read/write separation, per-channel payloads, idempotent submit, error mapping, partial success | [src/zernio.rs](src/zernio.rs) |
 | Postgres schema + migrations | [migrations/](migrations) |
 | Metrics (Prometheus), JSON logs with trace/correlation ids, alerts | [src/observability.rs](src/observability.rs), [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml) |
+| **Reddit module**: guide-shaped REST at `/internal/v1/reddit/*` — reads from Arctic Shift (hot/top approximated, `/best` = 501), writes with a per-request `token_v2` that is never stored or logged | [src/reddit/](src/reddit), [docs/REDDIT.md](docs/REDDIT.md) |
 | Deployment | [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml), [deploy/k8s/](deploy/k8s) |
 
 ## Quick start
@@ -91,8 +92,8 @@ tenant A can never read or mutate tenant B's (or another brand's) jobs, sources,
 { "error": { "code": "ZERNIO_CONNECTION_MISSING", "message": "...", "details": {}, "retryable": false,
              "documentation_url": "https://internal.docs.letwemarket.com/errors/ZERNIO_CONNECTION_MISSING" } }
 ```
-All 17 required codes are implemented, plus `NOT_FOUND` and `INVALID_STATE`. Retryable errors set `retryable: true`.
+All 17 required codes are implemented, plus `NOT_FOUND`, `INVALID_STATE` and the Reddit codes (`REDDIT_TOKEN_EXPIRED`, `REDDIT_RATE_LIMITED`, `REDDIT_WRITE_FAILED`, `REDDIT_READ_UNAVAILABLE`, `NOT_SUPPORTED` — see [docs/REDDIT.md](docs/REDDIT.md)). Retryable errors set `retryable: true`.
 
 ## Documentation
 
-[docs/TOOLS.md](docs/TOOLS.md) · [docs/RUNBOOK.md](docs/RUNBOOK.md) · [docs/SECURITY_CHECKLIST.md](docs/SECURITY_CHECKLIST.md) · [docs/openapi.json](docs/openapi.json) · [.env.example](.env.example)
+[docs/TOOLS.md](docs/TOOLS.md) · [docs/REDDIT.md](docs/REDDIT.md) · [docs/RUNBOOK.md](docs/RUNBOOK.md) · [docs/SECURITY_CHECKLIST.md](docs/SECURITY_CHECKLIST.md) · [docs/openapi.json](docs/openapi.json) · [.env.example](.env.example)

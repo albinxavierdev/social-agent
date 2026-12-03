@@ -14,6 +14,13 @@ data:
   RATE_TENANT_PER_MIN: "600"
   RETENTION_SOURCE_DAYS: "90"
   RUST_LOG: info
+  # Reddit module (not secrets)
+  ARCTIC_SHIFT_BASE_URL: https://arctic-shift.photon-reddit.com
+  REDDIT_BASE_URL: https://oauth.reddit.com
+  REDDIT_USER_AGENT: letwemarket-social-agent/0.1
+  ARCTIC_TIMEOUT_SECS: "20"
+  ARCTIC_CACHE_TTL_SECS: "60"
+  ARCTIC_MAX_PAGES: "5"
 ---
 apiVersion: batch/v1
 kind: Job

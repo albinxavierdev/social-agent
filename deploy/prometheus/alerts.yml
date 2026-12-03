@@ -49,3 +49,23 @@ groups:
         for: 30m
         labels: { severity: warn }
         annotations: { summary: "More than half of image candidates are failing validation" }
+      - alert: RedditArcticReadsFailing
+        expr: sum(rate(reddit_requests_total{source="arctic_shift",outcome="upstream_error"}[10m])) / sum(rate(reddit_requests_total{source="arctic_shift"}[10m])) > 0.2
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: "More than 20% of Reddit reads fail (Arctic Shift slow or down; see RUNBOOK 'Arctic Shift down')" }
+      - alert: RedditArcticUpstreamErrors
+        expr: sum by (code) (rate(reddit_upstream_errors_total{source="arctic_shift"}[10m])) > 0.5
+        for: 15m
+        labels: { severity: warn }
+        annotations: { summary: "Arctic Shift returning {{ $labels.code }} errors" }
+      - alert: RedditWritesFailing
+        expr: sum(rate(reddit_requests_total{source="reddit",outcome="upstream_error"}[15m])) / sum(rate(reddit_requests_total{source="reddit"}[15m])) > 0.3
+        for: 15m
+        labels: { severity: warn }
+        annotations: { summary: "Reddit writes failing (token_v2 changes on Reddit's side, bans, or outage)" }
+      - alert: RedditRateLimitedSpike
+        expr: sum(rate(reddit_upstream_errors_total{source="reddit",code="RATELIMIT"}[30m])) > 0.1
+        for: 30m
+        labels: { severity: info }
+        annotations: { summary: "Reddit RATELIMIT errors rising (new/low-karma accounts posting too fast)" }

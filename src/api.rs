@@ -30,6 +30,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tools", get(list_tools))
         .route("/tools/{tool}", post(call_tool))
         .route("/openapi.json", get(openapi))
+        .nest("/reddit", crate::reddit::api::router())
         .layer(middleware::from_fn_with_state(state.clone(), require_internal_auth));
 
     let max = state.cfg.max_body_bytes;

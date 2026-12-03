@@ -88,3 +88,36 @@ pub async fn approved_draft(api: &Api, h: &Harness, ctx: &RequestContext, url: &
 pub fn future() -> String {
     (chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339()
 }
+
+// ---- Reddit REST helpers (tests/reddit*.rs) ----
+
+pub const TOKEN: &str = "eyJhbGciOiJSUzI1NiJ9.TOPSECRET-token-v2-value.sig";
+
+pub struct Resp {
+    pub status: u16,
+    pub body: Value,
+    pub headers: axum::http::HeaderMap,
+}
+
+/// Signed REST call with context headers. `actions` = value of x-allowed-actions; `token` adds x-reddit-token.
+/// Signed REST call with context headers.
+pub async fn rest(api: &Api, m: &str, uri: &str, actions: &str, token: Option<&str>, body: Option<Value>) -> Resp {
+    rest_as(api, m, uri, "t1", actions, token, body).await
+}
+
+pub async fn rest_as(api: &Api, m: &str, uri: &str, tenant: &str, actions: &str, token: Option<&str>, body: Option<Value>) -> Resp {
+    let bytes = body.map(|b| serde_json::to_vec(&b).unwrap()).unwrap_or_default();
+    let mut req = Request::builder().method(m).uri(uri).header("content-type", "application/json");
+    for (k, v) in signed_headers(m, uri, &bytes) {
+        req = req.header(k, v);
+    }
+    req = req.header("x-tenant-id", tenant).header("x-brand-id", "b1").header("x-allowed-actions", actions).header("x-request-id", "req_test_1");
+    if let Some(t) = token {
+        req = req.header("x-reddit-token", t);
+    }
+    let resp = api.router.clone().oneshot(req.body(Body::from(bytes)).unwrap()).await.unwrap();
+    let status = resp.status().as_u16();
+    let headers = resp.headers().clone();
+    let b = resp.into_body().collect().await.unwrap().to_bytes();
+    Resp { status, body: serde_json::from_slice(&b).unwrap_or(Value::Null), headers }
+}
