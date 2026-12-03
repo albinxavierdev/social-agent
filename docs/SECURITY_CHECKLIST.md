@@ -26,3 +26,7 @@ Status: ✅ implemented and tested · 🟡 implemented, needs deployment-side co
 | Least-privilege containers | ✅ | non-root, read-only rootfs, dropped caps, `seccomp` (k8s manifests) |
 | Dependency hygiene | 🟡 | run `cargo audit` / `cargo deny` in CI |
 | mTLS / network policy between LetWeMarket and the API | ⬜ | HMAC is app-level; add mesh mTLS if required |
+| Reddit `token_v2` never stored or logged | ✅ | `RedditToken` newtype with redacting `Debug`/`Display`, no `Serialize`; leak test greps trace-level logs, error bodies and audit records (`tests/reddit_token_hygiene.rs`) |
+| Reddit writer cannot leak the token on redirect | ✅ | reqwest redirect policy `none` for the Reddit client |
+| Reddit context/token headers are not HMAC-covered | 🟡 | signature binds method/path/query/body; `x-allowed-actions` and `x-reddit-token` rely on TLS — require TLS/mTLS between LetWeMarket and the API |
+| Reddit write audit without content | ✅ | `tool_invocations` (`reddit.<route>`) + `audit` log event with target, text sha256 + length |

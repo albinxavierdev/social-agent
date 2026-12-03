@@ -26,6 +26,11 @@
 * **Worker crash mid-task** → the lease expires and another worker re-runs it (at-least-once; handlers are idempotent).
 * **Extraction keeps failing** → check `extraction_attempts_total{extractor,outcome}`; flip `PREFER_FIRECRAWL` or disable the failing extractor.
 * **Queue backlog** → scale workers (`queue_depth`, `queue_oldest_pending_age_seconds` alerts).
+* **Reddit: Arctic Shift down / slow** → reads return `REDDIT_READ_UNAVAILABLE` (502, retryable) after 2 retries; alert `RedditArcticReadsFailing`. Check https://status.arctic-shift.photon-reddit.com. Nothing to fix on our side; LetWeMarket should back off. Raising `ARCTIC_CACHE_TTL_SECS` reduces load. `ARCTIC_MAX_PAGES` lowers hot/top fan-out (5 calls per uncached request by default).
+* **Reddit: token expired** → `REDDIT_TOKEN_EXPIRED` (401). `token_v2` lasts ~24 h and cannot be refreshed by us; LetWeMarket must ask the user to reconnect. Not an incident unless every user hits it at once (then Reddit likely changed something — check `reddit_upstream_errors_total{source="reddit"}`).
+* **Reddit: rate-limited** → `REDDIT_RATE_LIMITED` (429) with `retry_after_seconds` + `Retry-After`. Usually a new/low-karma account. We never auto-retry writes (no duplicate posts); the caller waits.
+* **Reddit: write failed / outcome unknown** → `REDDIT_WRITE_FAILED` (502, not retryable). `details.reddit_code` has Reddit's reason (e.g. `SUBREDDIT_NOTALLOWED`, `THREAD_LOCKED`). On timeout/5xx the post may exist — check before retrying.
+* **Reddit: kill switch** → add `reddit` (everything) or `reddit.<route>` (e.g. `reddit.create_post`) to `DISABLED_TOOLS` and restart.
 
 ## Known limits (be aware before relying on them)
 * Rate limiting is per process. For strict global limits across replicas, back `RateLimiter` with Redis.
