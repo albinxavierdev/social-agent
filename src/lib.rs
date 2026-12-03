@@ -19,6 +19,7 @@ pub mod openapi;
 pub mod pipeline;
 pub mod queue;
 pub mod ratelimit;
+pub mod reddit;
 pub mod ssrf;
 pub mod storage;
 pub mod store;

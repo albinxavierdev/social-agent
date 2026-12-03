@@ -13,6 +13,11 @@ use crate::images::{ImagePipeline, MockImageProvider};
 use crate::llm::{mock::MockProvider, LlmClient, LlmLimits};
 use crate::queue::MemoryQueue;
 use crate::ratelimit::RateLimiter;
+use crate::reddit::{
+    arctic::{ArcticOptions, ArcticShiftReader},
+    writer::{TokenV2Writer, WriterOptions},
+    RedditReader, RedditWriter, Unconfigured,
+};
 use crate::ssrf::{FetchLimits, SafeFetcher};
 use crate::storage::MemoryStorage;
 use crate::store::memory::MemoryStore;
@@ -42,6 +47,10 @@ pub struct HarnessOptions {
     pub cfg: Config,
     /// Validate ingest URLs with the production (strict) SSRF policy instead of the test-permissive one.
     pub strict_urls: bool,
+    /// Base URL of a mock Arctic Shift server; `None` = reads fail with NOT_SUPPORTED.
+    pub arctic_url: Option<String>,
+    /// Base URL of a mock Reddit server; `None` = writes fail with NOT_SUPPORTED.
+    pub reddit_url: Option<String>,
 }
 
 impl Default for HarnessOptions {
@@ -55,6 +64,8 @@ impl Default for HarnessOptions {
             flags: ExtractorFlags { respect_robots: false, ..Default::default() },
             cfg: Config::for_tests(),
             strict_urls: false,
+            arctic_url: None,
+            reddit_url: None,
         }
     }
 }
@@ -80,7 +91,36 @@ pub fn harness(opts: HarnessOptions) -> Harness {
     for e in opts.extra_extractors {
         reg = reg.with(e);
     }
+    let limiter = Arc::new(RateLimiter::new());
+    let reddit_reader: Arc<dyn RedditReader> = match &opts.arctic_url {
+        Some(u) => Arc::new(
+            ArcticShiftReader::new(
+                ArcticOptions {
+                    base_url: u.clone(),
+                    timeout: opts.cfg.arctic_timeout,
+                    tree_timeout: opts.cfg.arctic_timeout,
+                    retry_base: Duration::from_millis(5),
+                    ..ArcticOptions::from_config(&opts.cfg)
+                },
+                limiter.clone(),
+            )
+            .unwrap(),
+        ),
+        None => Arc::new(Unconfigured),
+    };
+    let reddit_writer: Arc<dyn RedditWriter> = match &opts.reddit_url {
+        Some(u) => Arc::new(
+            TokenV2Writer::new(
+                WriterOptions { base_url: u.clone(), timeout: Duration::from_secs(2), ..WriterOptions::from_config(&opts.cfg) },
+                limiter.clone(),
+            )
+            .unwrap(),
+        ),
+        None => Arc::new(Unconfigured),
+    };
     let state = AppState {
+        reddit_reader,
+        reddit_writer,
         cfg: Arc::new(opts.cfg),
         store: store.clone(),
         queue: queue.clone(),
@@ -88,7 +128,7 @@ pub fn harness(opts: HarnessOptions) -> Harness {
         llm: Arc::new(LlmClient::new(Arc::new(MockProvider), LlmLimits::default())),
         images: Arc::new(ImagePipeline { providers: vec![Arc::new(MockImageProvider { width: 1080, height: 1080 })], storage: storage.clone() }),
         zernio: opts.zernio_url.map(|u| Arc::new(ZernioClient::new(&u, "zernio-test-key", t).unwrap())),
-        limiter: Arc::new(RateLimiter::new()),
+        limiter,
         usage: Arc::new(TracingUsageSink),
         url_policy: if opts.strict_urls { UrlPolicy::default() } else { policy.clone() },
         validation: Arc::new(ValidationOptions { url_policy: policy, ..Default::default() }),

@@ -259,3 +259,91 @@ async fn disabled_tools_and_error_envelope_shape() {
 fn common_headers(_b: &[u8]) -> Vec<(&'static str, String)> {
     vec![]
 }
+
+// ------------------------------------------------------------------------------------------------------------
+// Reddit routes (PLAN.md Phase 3)
+// ------------------------------------------------------------------------------------------------------------
+
+async fn reddit_env(cfg: impl FnOnce(&mut content_agent::config::Config)) -> (Api, content_agent::testing::Harness, MockServer, MockServer) {
+    let arctic = MockServer::start().await;
+    let reddit = MockServer::start().await;
+    let mut o = HarnessOptions { arctic_url: Some(arctic.uri()), reddit_url: Some(reddit.uri()), ..Default::default() };
+    cfg(&mut o.cfg);
+    let h = harness(o);
+    (Api::new(&h), h, arctic, reddit)
+}
+
+async fn send(api: &Api, m: &str, uri: &str, sign_as: (&str, &str), headers: Vec<(&str, String)>, body: Vec<u8>) -> (u16, Value) {
+    let mut req = Request::builder().method(m).uri(uri).header("content-type", "application/json");
+    for (k, v) in content_agent::testing::signed_headers(sign_as.0, sign_as.1, &body) {
+        req = req.header(k, v);
+    }
+    for (k, v) in headers {
+        req = req.header(k, v);
+    }
+    let resp = api.router.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
+    let s = resp.status().as_u16();
+    (s, serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
+}
+
+fn ctx_headers(tenant: &str, actions: &str) -> Vec<(&'static str, String)> {
+    vec![("x-tenant-id", tenant.into()), ("x-brand-id", "b1".into()), ("x-allowed-actions", actions.into())]
+}
+
+#[tokio::test]
+async fn reddit_routes_bind_signature_to_method_path_and_query() {
+    let (api, _h, arctic, reddit) = reddit_env(|_| {}).await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] }))).mount(&arctic).await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&reddit).await;
+    let good = "/internal/v1/reddit/posts?subreddit=rust";
+    assert_eq!(send(&api, "GET", good, ("GET", good), ctx_headers("t1", "read"), vec![]).await.0, 200);
+    // Query swapped after signing (e.g. a different subreddit) → rejected.
+    assert_eq!(send(&api, "GET", "/internal/v1/reddit/posts?subreddit=other", ("GET", good), ctx_headers("t1", "read"), vec![]).await.0, 401);
+    // Method swapped after signing → rejected.
+    assert_eq!(
+        send(&api, "DELETE", "/internal/v1/reddit/content/t1_abc", ("GET", "/internal/v1/reddit/content/t1_abc"), ctx_headers("t1", "publish"), vec![]).await.0,
+        401
+    );
+    // Unsigned write → rejected before Reddit is called.
+    let mut h = ctx_headers("t1", "publish");
+    h.push(("x-reddit-token", "tok".into()));
+    let req = Request::post("/internal/v1/reddit/comments").header("x-tenant-id", "t1");
+    let resp = api.router.clone().oneshot(req.body(Body::from(r#"{"thing_id":"t3_a","text":"x"}"#)).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), 401);
+    // Body swapped after signing → rejected.
+    let signed = br#"{"thing_id":"t3_a","text":"hello"}"#.to_vec();
+    let sig = content_agent::testing::signed_headers("POST", "/internal/v1/reddit/comments", &signed);
+    let mut req = Request::post("/internal/v1/reddit/comments");
+    for (k, v) in sig.into_iter().chain(h) {
+        req = req.header(k, v);
+    }
+    let resp = api.router.clone().oneshot(req.body(Body::from(r#"{"thing_id":"t3_a","text":"evil"}"#)).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), 401);
+}
+
+#[tokio::test]
+async fn reddit_rate_limits_and_audit_are_per_tenant() {
+    let (api, h, arctic, _reddit) = reddit_env(|c| c.rate_tenant_per_min = 2).await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] }))).mount(&arctic).await;
+    let uri = "/internal/v1/reddit/posts?subreddit=rust";
+    for _ in 0..2 {
+        assert_eq!(send(&api, "GET", uri, ("GET", uri), ctx_headers("tenant_a", "read"), vec![]).await.0, 200);
+    }
+    let (s, v) = send(&api, "GET", uri, ("GET", uri), ctx_headers("tenant_a", "read"), vec![]).await;
+    assert_eq!((s, v["error"]["code"].as_str()), (429, Some("RATE_LIMIT_EXCEEDED")));
+    assert_eq!(send(&api, "GET", uri, ("GET", uri), ctx_headers("tenant_b", "read"), vec![]).await.0, 200, "another tenant is unaffected");
+    let inv = h.store.invocations();
+    assert_eq!(inv.iter().filter(|i| i.tenant_id == "tenant_a").count(), 3);
+    assert_eq!(inv.iter().filter(|i| i.tenant_id == "tenant_b").count(), 1);
+}
+
+#[tokio::test]
+async fn reddit_oversized_body_is_rejected_before_reddit() {
+    let (api, _h, _arctic, reddit) = reddit_env(|c| c.max_body_bytes = 4096).await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&reddit).await;
+    let body = serde_json::to_vec(&json!({ "thing_id": "t3_a", "text": "x".repeat(10_000) })).unwrap();
+    let mut h = ctx_headers("t1", "publish");
+    h.push(("x-reddit-token", "tok".into()));
+    let (s, _) = send(&api, "POST", "/internal/v1/reddit/comments", ("POST", "/internal/v1/reddit/comments"), h, body).await;
+    assert!(s == 400 || s == 413, "got {s}");
+}

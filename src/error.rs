@@ -31,6 +31,12 @@ pub enum ErrorCode {
     // Extensions beyond the spec's required list, needed for a usable API.
     NotFound,
     InvalidState,
+    // Reddit module (PLAN.md §5).
+    RedditTokenExpired,
+    RedditRateLimited,
+    RedditWriteFailed,
+    RedditReadUnavailable,
+    NotSupported,
 }
 
 impl ErrorCode {
@@ -56,6 +62,11 @@ impl ErrorCode {
             InternalError => "INTERNAL_ERROR",
             NotFound => "NOT_FOUND",
             InvalidState => "INVALID_STATE",
+            RedditTokenExpired => "REDDIT_TOKEN_EXPIRED",
+            RedditRateLimited => "REDDIT_RATE_LIMITED",
+            RedditWriteFailed => "REDDIT_WRITE_FAILED",
+            RedditReadUnavailable => "REDDIT_READ_UNAVAILABLE",
+            NotSupported => "NOT_SUPPORTED",
         }
     }
 
@@ -63,21 +74,22 @@ impl ErrorCode {
         use ErrorCode::*;
         match self {
             ValidationError | UrlNotAllowed | ContentPolicyViolation => StatusCode::BAD_REQUEST,
-            Unauthorized => StatusCode::UNAUTHORIZED,
+            Unauthorized | RedditTokenExpired => StatusCode::UNAUTHORIZED,
             Forbidden | ZernioPermissionDenied => StatusCode::FORBIDDEN,
             TenantNotFound | BrandNotFound | NotFound => StatusCode::NOT_FOUND,
-            RateLimitExceeded | ZernioRateLimited => StatusCode::TOO_MANY_REQUESTS,
+            RateLimitExceeded | ZernioRateLimited | RedditRateLimited => StatusCode::TOO_MANY_REQUESTS,
             QuotaExceeded => StatusCode::PAYMENT_REQUIRED,
             DuplicateSource | InvalidState => StatusCode::CONFLICT,
             ZernioConnectionMissing => StatusCode::UNPROCESSABLE_ENTITY,
-            ExtractionFailed | LlmProviderError | ZernioPublishFailed => StatusCode::BAD_GATEWAY,
+            ExtractionFailed | LlmProviderError | ZernioPublishFailed | RedditWriteFailed | RedditReadUnavailable => StatusCode::BAD_GATEWAY,
+            NotSupported => StatusCode::NOT_IMPLEMENTED,
             InternalError => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
     pub fn default_retryable(self) -> bool {
         use ErrorCode::*;
-        matches!(self, RateLimitExceeded | ZernioRateLimited | LlmProviderError | InternalError)
+        matches!(self, RateLimitExceeded | ZernioRateLimited | LlmProviderError | InternalError | RedditRateLimited | RedditReadUnavailable)
     }
 }
 
@@ -141,7 +153,12 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = self.code.status();
         let mut resp = (status, Json(self.envelope())).into_response();
-        if self.code == ErrorCode::RateLimitExceeded || self.code == ErrorCode::ZernioRateLimited {
+        if self.code == ErrorCode::RedditRateLimited {
+            let secs = self.details.get("retry_after_seconds").and_then(Value::as_u64).unwrap_or(60);
+            if let Ok(v) = axum::http::HeaderValue::from_str(&secs.to_string()) {
+                resp.headers_mut().insert("retry-after", v);
+            }
+        } else if self.code == ErrorCode::RateLimitExceeded || self.code == ErrorCode::ZernioRateLimited {
             resp.headers_mut().insert("retry-after", axum::http::HeaderValue::from_static("1"));
         }
         resp

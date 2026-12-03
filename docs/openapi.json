@@ -46,7 +46,12 @@
                   "ZERNIO_RATE_LIMITED",
                   "INTERNAL_ERROR",
                   "NOT_FOUND",
-                  "INVALID_STATE"
+                  "INVALID_STATE",
+                  "REDDIT_TOKEN_EXPIRED",
+                  "REDDIT_RATE_LIMITED",
+                  "REDDIT_WRITE_FAILED",
+                  "REDDIT_READ_UNAVAILABLE",
+                  "NOT_SUPPORTED"
                 ]
               },
               "details": {
@@ -90,6 +95,204 @@
         "required": [
           "code",
           "message"
+        ],
+        "type": "object"
+      },
+      "RedditCommentNode": {
+        "oneOf": [
+          {
+            "properties": {
+              "author": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "comment"
+              },
+              "parent_id": {
+                "type": "string"
+              },
+              "permalink": {
+                "type": "string"
+              },
+              "replies": {
+                "items": {
+                  "$ref": "#/components/schemas/RedditCommentNode"
+                },
+                "type": "array"
+              },
+              "score": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "depth",
+              "replies"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "children": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "depth": {
+                "type": "integer"
+              },
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "const": "more"
+              },
+              "parent_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "depth",
+              "children"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "RedditPost": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "created_utc": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "num_comments": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "subreddit": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "RedditReadPage": {
+        "properties": {
+          "approximate": {
+            "type": "boolean"
+          },
+          "data": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "data_may_lag": {
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paging": {
+            "properties": {
+              "after": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "after"
+            ],
+            "type": "object"
+          },
+          "sample_size": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "paging",
+          "source",
+          "approximate",
+          "data_may_lag",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "RedditWriteResult": {
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^t[13]_[a-z0-9]+$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "post",
+              "comment"
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "permalink": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "permalink",
+          "notes"
         ],
         "type": "object"
       },
@@ -286,6 +489,1534 @@
           }
         },
         "summary": "Liveness"
+      }
+    },
+    "/internal/v1/reddit/best": {
+      "get": {
+        "operationId": "reddit_best",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Personalised home feed (guide /best). Always 501 NOT_SUPPORTED.",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/comments": {
+      "post": {
+        "operationId": "reddit_create_comment",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user's Reddit token_v2. Used for this call only; never stored or logged. Not covered by the HMAC: TLS only.",
+            "in": "header",
+            "name": "x-reddit-token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "text": {
+                    "maxLength": 10000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "thing_id": {
+                    "pattern": "^t[13]_[a-z0-9]+$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "thing_id",
+                  "text"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedditWriteResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Comment on a post (t3_) or reply to a comment (t1_) (guide /api/comment)",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/comments/{post_id}": {
+      "get": {
+        "operationId": "reddit_get_comments",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "t3_<id> or <id>",
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sort each sibling group (top is approximate). Default: archive order",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "old",
+                "top"
+              ]
+            }
+          },
+          {
+            "description": "Page size (default 500)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 25000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/RedditReadPage"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/RedditCommentNode"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Comment tree of a post (guide /comments/{id})",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/comments/{post_id}/more": {
+      "get": {
+        "operationId": "reddit_more_comments",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "t3_<id> or <id>",
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return the subtree under this comment (t1_<id>)",
+            "in": "query",
+            "name": "parent_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of up to 100 comment ids from a kind=more node (flat list)",
+            "in": "query",
+            "name": "children",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sort each sibling group (top is approximate). Default: archive order",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "old",
+                "top"
+              ]
+            }
+          },
+          {
+            "description": "Page size (default 500)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 25000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/RedditReadPage"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/RedditCommentNode"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Expand collapsed comments (guide /api/morechildren)",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/content/{fullname}": {
+      "delete": {
+        "operationId": "reddit_delete_content",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user's Reddit token_v2. Used for this call only; never stored or logged. Not covered by the HMAC: TLS only.",
+            "in": "header",
+            "name": "x-reddit-token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "t1_<id> or t3_<id>",
+            "in": "path",
+            "name": "fullname",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedditWriteResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Delete own post or comment (guide /api/del)",
+        "tags": [
+          "reddit"
+        ]
+      },
+      "patch": {
+        "operationId": "reddit_edit_content",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user's Reddit token_v2. Used for this call only; never stored or logged. Not covered by the HMAC: TLS only.",
+            "in": "header",
+            "name": "x-reddit-token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "t1_<id> or t3_<id>",
+            "in": "path",
+            "name": "fullname",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "text": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedditWriteResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Edit own comment or text post (guide /api/editusertext)",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/me": {
+      "get": {
+        "operationId": "reddit_me",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user's Reddit token_v2. Used for this call only; never stored or logged. Not covered by the HMAC: TLS only.",
+            "in": "header",
+            "name": "x-reddit-token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Identity behind the supplied token_v2 (validates the token)",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/posts": {
+      "get": {
+        "operationId": "reddit_list_posts",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subreddit name (r/ prefix optional)",
+            "in": "query",
+            "name": "subreddit",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Default new",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "hot",
+                "top"
+              ]
+            }
+          },
+          {
+            "description": "Window for sort=top (default day)",
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hour",
+                "day",
+                "week",
+                "month",
+                "year",
+                "all"
+              ]
+            }
+          },
+          {
+            "description": "Page size (default 25)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor from paging.after",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/RedditReadPage"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/RedditPost"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Subreddit listing (guide /r/{sub}/new|hot|top). hot and top are approximations.",
+        "tags": [
+          "reddit"
+        ]
+      },
+      "post": {
+        "operationId": "reddit_create_post",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user's Reddit token_v2. Used for this call only; never stored or logged. Not covered by the HMAC: TLS only.",
+            "in": "header",
+            "name": "x-reddit-token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "flair_id": {
+                    "type": "string"
+                  },
+                  "flair_text": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "self",
+                      "link"
+                    ]
+                  },
+                  "nsfw": {
+                    "type": "boolean"
+                  },
+                  "resubmit": {
+                    "type": "boolean"
+                  },
+                  "spoiler": {
+                    "type": "boolean"
+                  },
+                  "subreddit": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subreddit",
+                  "title",
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedditWriteResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Submit a text or link post (guide /api/submit)",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/posts/{id}": {
+      "get": {
+        "operationId": "reddit_get_post",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "t3_<id> or <id>",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "approximate": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RedditPost"
+                    },
+                    "data_may_lag": {
+                      "type": "boolean"
+                    },
+                    "notes": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "paging": {
+                      "properties": {
+                        "after": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "after"
+                      ],
+                      "type": "object"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "source",
+                    "approximate",
+                    "data_may_lag",
+                    "notes"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "One post by id (guide /api/info)",
+        "tags": [
+          "reddit"
+        ]
+      }
+    },
+    "/internal/v1/reddit/search": {
+      "get": {
+        "operationId": "reddit_search",
+        "parameters": [
+          {
+            "description": "Tenant id",
+            "in": "header",
+            "name": "x-tenant-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Brand id",
+            "in": "header",
+            "name": "x-brand-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma list of granted actions (read, publish). Reads and /me need read; writes need publish.",
+            "in": "header",
+            "name": "x-allowed-actions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Acting user (default: letwemarket)",
+            "in": "header",
+            "name": "x-actor-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Correlation id (generated when absent; echoed back)",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remaining quota as computed by LetWeMarket; <= 0 blocks the call",
+            "in": "header",
+            "name": "x-quota-remaining",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keywords (title + body)",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subreddit (subreddit or author is required)",
+            "in": "query",
+            "name": "subreddit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Author username",
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only posts after this date (epoch, ISO-8601 or offset like 7d)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only posts before this date",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter NSFW",
+            "in": "query",
+            "name": "over_18",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Default new",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "old"
+              ]
+            }
+          },
+          {
+            "description": "Page size (default 25)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor from paging.after",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/RedditReadPage"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/RedditPost"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "hmacSignature": []
+          }
+        ],
+        "summary": "Keyword search of posts in a subreddit or by an author (guide /search)",
+        "tags": [
+          "reddit"
+        ]
       }
     },
     "/internal/v1/tools": {

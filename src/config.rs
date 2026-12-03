@@ -76,6 +76,14 @@ pub struct Config {
     pub retention_source_days: Option<u32>,
     /// Serve the developer console at /console (development/staging only).
     pub console_enabled: bool,
+
+    // Reddit module (PLAN.md §8)
+    pub arctic_shift_base_url: String,
+    pub arctic_timeout: Duration,
+    pub arctic_cache_ttl: Duration,
+    pub arctic_max_pages: u32,
+    pub reddit_base_url: String,
+    pub reddit_user_agent: String,
 }
 
 impl std::fmt::Debug for Config {
@@ -178,6 +186,12 @@ impl Config {
             otlp_endpoint: var("OTEL_EXPORTER_OTLP_ENDPOINT"),
             worker_concurrency: num("WORKER_CONCURRENCY", 4)?,
             console_enabled: flag("CONSOLE_ENABLED", false),
+            arctic_shift_base_url: var_or("ARCTIC_SHIFT_BASE_URL", "https://arctic-shift.photon-reddit.com"),
+            arctic_timeout: Duration::from_secs(num("ARCTIC_TIMEOUT_SECS", 20)?),
+            arctic_cache_ttl: Duration::from_secs(num("ARCTIC_CACHE_TTL_SECS", 60)?),
+            arctic_max_pages: num("ARCTIC_MAX_PAGES", 5)?,
+            reddit_base_url: var_or("REDDIT_BASE_URL", "https://oauth.reddit.com"),
+            reddit_user_agent: var_or("REDDIT_USER_AGENT", "letwemarket-social-agent/0.1"),
             retention_source_days: var("RETENTION_SOURCE_DAYS")
                 .map(|v| v.parse())
                 .transpose()
@@ -212,6 +226,17 @@ impl Config {
         if self.storage_kind == "s3" && (self.s3_endpoint.is_none() || self.s3_bucket.is_none() || self.s3_access_key.is_none() || self.s3_secret_key.is_none())
         {
             bail!("S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY and S3_SECRET_KEY are required for STORAGE_KIND=s3");
+        }
+        check_upstream_url("ARCTIC_SHIFT_BASE_URL", &self.arctic_shift_base_url, self.allow_http, production)?;
+        check_upstream_url("REDDIT_BASE_URL", &self.reddit_base_url, self.allow_http, production)?;
+        if !(1..=20).contains(&self.arctic_max_pages) {
+            bail!("ARCTIC_MAX_PAGES must be between 1 and 20");
+        }
+        if self.arctic_timeout.is_zero() {
+            bail!("ARCTIC_TIMEOUT_SECS must be at least 1");
+        }
+        if self.reddit_user_agent.is_empty() || self.reddit_user_agent.len() > 200 {
+            bail!("REDDIT_USER_AGENT must be 1-200 characters");
         }
         if matches!(self.llm_provider.as_str(), "anthropic" | "openai") && self.llm_api_key.is_none() {
             bail!("LLM_API_KEY is required for LLM_PROVIDER={}", self.llm_provider);
@@ -290,10 +315,60 @@ impl Config {
             worker_concurrency: 2,
             retention_source_days: None,
             console_enabled: false,
+            arctic_shift_base_url: "http://arctic.invalid".into(),
+            arctic_timeout: Duration::from_secs(1),
+            arctic_cache_ttl: Duration::from_secs(60),
+            arctic_max_pages: 5,
+            reddit_base_url: "http://reddit.invalid".into(),
+            reddit_user_agent: "letwemarket-social-agent/test".into(),
         }
     }
 }
 
 pub fn require<T>(v: Option<T>, name: &str) -> anyhow::Result<T> {
     v.with_context(|| format!("{name} is not set"))
+}
+
+/// Upstream base URLs must be https unless ALLOW_HTTP is on; in staging/production they must also not point at a
+/// local or placeholder host (no mock servers in production).
+fn check_upstream_url(name: &str, raw: &str, allow_http: bool, production: bool) -> anyhow::Result<()> {
+    let u = url::Url::parse(raw).map_err(|_| anyhow::anyhow!("{name} is not a valid URL"))?;
+    match u.scheme() {
+        "https" => {}
+        "http" if allow_http => {}
+        _ => bail!("{name} must use https (set ALLOW_HTTP=true only for local development)"),
+    }
+    let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
+    if host.is_empty() {
+        bail!("{name} has no host");
+    }
+    if production {
+        let local = host == "localhost"
+            || host.ends_with(".localhost")
+            || host.ends_with(".invalid")
+            || host.ends_with(".local")
+            || host.contains("mock")
+            || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+        if local {
+            bail!("{name} must not point at a local or mock host in production");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod reddit_config_tests {
+    use super::check_upstream_url;
+
+    #[test]
+    fn upstream_urls_follow_http_and_production_rules() {
+        assert!(check_upstream_url("X", "https://oauth.reddit.com", false, true).is_ok());
+        assert!(check_upstream_url("X", "http://oauth.reddit.com", false, false).is_err());
+        assert!(check_upstream_url("X", "http://localhost:9000", true, false).is_ok());
+        assert!(check_upstream_url("X", "https://localhost:9000", false, true).is_err());
+        assert!(check_upstream_url("X", "https://127.0.0.1", false, true).is_err());
+        assert!(check_upstream_url("X", "https://mock-reddit.internal", false, true).is_err());
+        assert!(check_upstream_url("X", "ftp://x.com", true, false).is_err());
+        assert!(check_upstream_url("X", "not a url", true, false).is_err());
+    }
 }
